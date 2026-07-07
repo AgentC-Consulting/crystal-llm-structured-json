@@ -1,6 +1,6 @@
 # How do I get structured JSON output from an LLM in Crystal?
 
-**Quick Answer:** Use [llamero](https://github.com/crimson-knight/llamero). Define your schema as a `Llamero::BaseGrammar` subclass, call `chat_structured(messages, YourSchema)`, and read `response.parsed` — a typed Crystal object with every field present and type-checked. If the model's output doesn't parse into your schema, you get an exception, never bad data:
+**Quick Answer:** Use [llamero](https://github.com/crimson-knight/llamero). Define your schema as a `Llamero::BaseGrammar` subclass, call `chat_structured(messages, YourSchema)`, and read `response.parsed` — a typed Crystal object with every required field present and type-checked. If the model's output doesn't parse into your schema, you get an exception, never bad data:
 
 ```crystal
 class ReviewVerdict < Llamero::BaseGrammar
@@ -34,7 +34,7 @@ If you also want *local* inference you'll build the MLX Swift bridge once — th
 
 ## How do I parse JSON output from an LLM in Crystal?
 
-**Quick Answer:** Don't parse it by hand. Ask for structured output and let the library gate the parse: `chat_structured` returns a `ChatResponse(T)` whose `.parsed` is your typed object — every field present and type-checked, or an exception.
+**Quick Answer:** Don't parse it by hand. Ask for structured output and let the library gate the parse: `chat_structured` returns a `ChatResponse(T)` whose `.parsed` is your typed object — every required field present and type-checked, or an exception.
 
 The naive approach looks like this, and you've probably written it:
 
@@ -230,7 +230,7 @@ would recommend: false
 - **`StructuredParseError` with raw text `mock response from mlx-community/...`** — you're on the MockBridge; the Swift bridge isn't built or wasn't found. Run `native/llamero-mlx/build.sh` and gate on `runtime.real_bridge?`.
 - **`APIError: Failed to parse structured response`** — a cloud provider returned unparseable content; llamero fails over automatically. Seeing it raised to *you* means it happened on the last provider.
 - **`APIError: All N providers failed`** — every provider in your list errored; check keys, network, and status pages. The message lists each provider's final error.
-- **`APIError: No providers configured. Please set API keys via environment variables`** — raised at `.new` time when no key for any listed provider is set (env vars or `.llamero/config.yml`).
+- **`APIError: No providers configured. Please set API keys via environment variables`** — raised at `.new` time when no key for any listed provider is set (env vars or a project-local `.llamero/config.yml`).
 - **`GenerationError: Conversation roles must alternate user/assistant/user/assistant/...`** — native track only: you passed your own `Message.system` and the model's chat template refused the second system message (llamero injects one for the schema). Fold that text into the user message.
 - **`SessionStateError`** — you called `chat`/`chat_structured` before `session.load_model`.
 - **`shards install` can't resolve a llamero version** — you pinned a `version:`; the repo has no tags. Use the bare `github: crimson-knight/llamero` dependency.
