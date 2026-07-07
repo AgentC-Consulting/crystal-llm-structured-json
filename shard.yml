@@ -1,0 +1,20 @@
+name: crystal-llm-structured-json
+version: 1.0.0
+description: |
+  Get schema-valid JSON from an LLM in Crystal, every time: typed structured
+  outputs with llamero — OpenAI, Anthropic, Groq, OpenRouter with automatic
+  failover, or local MLX inference on Apple Silicon.
+
+crystal: ">= 1.11.2"
+
+license: MIT
+
+dependencies:
+  llamero:
+    github: crimson-knight/llamero
+
+targets:
+  cloud_structured:
+    main: src/cloud_structured.cr
+  local_structured:
+    main: src/local_structured.cr
