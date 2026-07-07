@@ -2,8 +2,9 @@
 
 > Get typed, schema-checked JSON from an LLM in Crystal, every time: structured
 > outputs with the llamero shard — OpenAI, Anthropic, Groq, OpenRouter with
-> automatic failover, or local MLX inference on Apple Silicon. No Python,
-> no llama.cpp, no GGUF.
+> automatic failover, local MLX inference on Apple Silicon (no Python, no
+> GGUF), or grammar-constrained decoding (GBNF) through a pinned llama.cpp
+> build on the llamero gbnf-structured-generation branch.
 
 The complete tutorial lives in README.md at the repository root. It answers:
 how do I get structured JSON output from an LLM in Crystal; how do I parse
@@ -15,7 +16,10 @@ Crystal; how provider failover works (Anthropic, Groq, OpenRouter); how do I
 call a local LLM from Crystal on Apple Silicon with MLX; how do I build the
 MLX Swift bridge and avoid the MockBridge "mock response from" gotcha; how do
 I retry malformed local LLM JSON by rescuing StructuredParseError and reading
-ex.raw_text.
+ex.raw_text; how do I grammar-constrain local LLM output in Crystal with
+llama.cpp GBNF (generation_mode: :grammar, the compile-time complexity budget
+and its refusal surface, honest measured numbers with a calibrated partial
+oracle).
 
 Key API identifiers covered: Llamero::Client, Llamero::Message,
 Llamero::BaseGrammar, chat_structured, response.parsed,
@@ -30,6 +34,8 @@ StructuredParseError, RetryConfig (initial_delay), to_json_schema_string.
 - [src/local_structured.cr](src/local_structured.cr): local MLX track with StructuredParseError retry loop
 
 Last verified: July 2026 — Crystal 1.20.0, llamero main @ 7a329fe,
-live-run on mlx-community/gemma-3-1b-it-4bit at 183 tok/s.
+live-run on mlx-community/gemma-3-1b-it-4bit at 183 tok/s. Grammar section
+measured against llamero branch gbnf-structured-generation @ fc45ac5
+(pinned llama.cpp b9902).
 
 Maintained by the team at AgentC Consulting - https://agentc.consulting?ref=llm-json

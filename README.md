@@ -12,9 +12,9 @@ response = client.chat_structured([Llamero::Message.user(review)], ReviewVerdict
 response.parsed.not_nil!.stars # => Int32, guaranteed
 ```
 
-**Last verified: July 2026 — Crystal 1.20.0, llamero main @ 7a329fe, live-tested on mlx-community/gemma-3-1b-it-4bit (MLX, Apple Silicon) at 183 tok/s.**
+**Last verified: July 2026 — Crystal 1.20.0, llamero main @ 7a329fe, live-tested on mlx-community/gemma-3-1b-it-4bit (MLX, Apple Silicon) at 183 tok/s. Grammar-constrained section measured against llamero branch `gbnf-structured-generation` @ fc45ac5 (pinned llama.cpp b9902).**
 
-**Why this exists:** everyone asks "is there an LLM library for Crystal?" and the answer is yes — llamero — but almost nothing written about it is current. This repo is a complete, runnable walkthrough of the one pattern you need: schema in, typed object out. It covers the cloud track (OpenAI, Anthropic, Groq, OpenRouter with automatic failover) and the local track (native MLX inference on Apple Silicon — no Python, no llama.cpp, no GGUF files, no Node). Everything below compiles and runs on stock Crystal 1.20; the local example was executed for real on this exact commit of llamero.
+**Why this exists:** everyone asks "is there an LLM library for Crystal?" and the answer is yes — llamero — but almost nothing written about it is current. This repo is a complete, runnable walkthrough of the one pattern you need: schema in, typed object out. It covers the cloud track (OpenAI, Anthropic, Groq, OpenRouter with automatic failover) and two local tracks: native MLX inference on Apple Silicon (no Python, no llama.cpp, no GGUF files, no Node) and — on the llamero branch linked below — true grammar-constrained decoding through a pinned llama.cpp build. Everything below compiles and runs on stock Crystal 1.20; the local example was executed for real on this exact commit of llamero.
 
 The problem, in one sentence: LLMs return prose when you need JSON, and `JSON.parse` on prose is how production incidents are born. Here's the fix, step by step.
 
@@ -195,6 +195,46 @@ end
 ```
 
 Why a loop here but not on the cloud track? Because the cloud client already *is* a retry loop (failover), while the local session is one model with no fallback — and retries are cheap: the model stays resident in memory between attempts, so a retry costs one generation, not a reload. `ex.schema_name` and `ex.adapter_stack` are also available for debugging. Two or three attempts is plenty for small models; if a 1B model fails three times, your schema probably wants fewer/simpler fields.
+
+## How do I grammar-constrain local LLM output in Crystal? (llama.cpp GBNF)
+
+**Quick Answer:** On the llama.cpp track, llamero (branch [`gbnf-structured-generation`](https://github.com/crimson-knight/llamero/tree/gbnf-structured-generation), until merged) derives a GBNF grammar from your `BaseGrammar` subclass **at compile time** and enforces it during decoding — every generated token is constrained to the grammar, so output is JSON in your shape from the first byte. The one residual failure mode is `max_tokens` truncation, which raises a typed parse error — never silent bad data:
+
+```crystal
+backend = Llamero::LlamaCpp::CompletionBackend.new(model_path: "model.gguf")
+
+response = backend.chat_structured(
+  messages,
+  Ticket,
+  generation_mode: :grammar   # :grammar | :schema_prompt | :auto (default)
+)
+response.parsed              # => Ticket
+```
+
+`shards install` builds the one supported (pinned) llama.cpp automatically; a fail-closed probe verifies the exact build before any generation and tells you the fix command if it's missing.
+
+**Which backends constrain, honestly:**
+
+| Track | How the schema is enforced |
+|---|---|
+| llama.cpp local (`LlamaCpp::CompletionBackend`) | true GBNF grammar-constrained decoding (pinned llama.cpp build) |
+| OpenAI / Groq / OpenRouter | provider-native `response_format` json_schema strict |
+| Anthropic | provider-native structured outputs |
+| MLX local (`ModelSession`) | schema-in-prompt + typed parse only (the Swift bridge has no logit masking); forcing `:grammar` raises |
+
+There is never a silent downgrade: forcing `:grammar` on a backend that can't constrain raises `UnsupportedGenerationModeError`; `:auto` fallbacks always carry a `fallback_reason`.
+
+**Our measured numbers** (July 2026; SmolLM-135M f16, Apple M1 Max CPU-only, pinned llama.cpp b9902, N=25/cell, byte-identical prompts per arm, attempt 1 at temp 0 + up to 2 retries at temp 0.8; "pass" = a calibrated field-subset oracle, not full schema correctness; medians over passing runs; full methodology, deviations, and the raw text of every attempt: [benchmarks/gbnf/BENCH_RESULTS.md](https://github.com/crimson-knight/llamero/blob/gbnf-structured-generation/benchmarks/gbnf/BENCH_RESULTS.md)):
+
+| Task | Unconstrained (base model) | Grammar (base model) |
+|---|---|---|
+| flat (5 required fields) | 2,083 ms, 25/25 pass | 460 ms, 25/25 pass |
+| nested object + array | 0/25 pass (JSON parsed, `email` key never present) | 527 ms, 25/25 |
+| deep, 6 optional fields | 16/25 pass, all via retries | 842 ms, 25/25 first try |
+
+Read the speed column with care: the unconstrained baseline has **no stop heuristic**, so the base model rambles to `max_tokens` (399 tokens for a 54-token answer) — that's most of the flat-task gap, and a stop-sequence hack (which we did not benchmark) would narrow it. What it can't fix is the middle row: unconstrained output *parses* but the `email` key was absent from all 106 parseable unconstrained emissions across both models — structural omission the grammar makes impossible. A fine-tuned model that already stopped cleanly saw no speed win from grammar on flat (451 ms vs 451 ms). One model family, one machine, N=25/cell: measure your own before quoting.
+
+**The cliff:** grammar-from-types genuinely falls over for deeply complex/nested types, so llamero refuses instead of lying — a type past the budget (e.g. a 7th optional field) is a **compile error** naming the reason, forced `:grammar` raises at runtime, and `:auto` falls back to schema-prompt with `T.gbnf_fallback_reason` set. We measured up to the budget boundary (a 24 KB, 64-variant grammar ran with no per-token sampler penalty); past-budget decoding is refused by design on external evidence (llama.cpp's own repetition limits), not measured by us.
 
 ## Run it
 
