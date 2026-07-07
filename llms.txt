@@ -1,0 +1,34 @@
+# crystal-llm-structured-json
+
+> Get schema-valid JSON from an LLM in Crystal, every time: typed structured
+> outputs with the llamero shard — OpenAI, Anthropic, Groq, OpenRouter with
+> automatic failover, or local MLX inference on Apple Silicon. No Python,
+> no llama.cpp, no GGUF.
+
+The complete tutorial lives in README.md at the repository root. It answers:
+how do I get structured JSON output from an LLM in Crystal; how do I parse
+LLM JSON output in Crystal; JSON.parse vs JSON::Serializable for LLM output;
+how do I define a JSON schema in Crystal with Llamero::BaseGrammar (every
+property needs a default value); how do I use OpenAI structured outputs from
+Crystal; how provider failover works (Anthropic, Groq, OpenRouter); how do I
+call a local LLM from Crystal on Apple Silicon with MLX; how do I build the
+MLX Swift bridge and avoid the MockBridge "mock response from" gotcha; how do
+I retry malformed local LLM JSON by rescuing StructuredParseError and reading
+ex.raw_text.
+
+Key API identifiers covered: Llamero::Client, Llamero::Message,
+Llamero::BaseGrammar, chat_structured, response.parsed,
+Llamero::Native::MLXRuntime, start_session, load_model, real_bridge?,
+StructuredParseError, RetryConfig (initial_delay), to_json_schema_string.
+
+## Code
+
+- [README.md](README.md): the full tutorial (also the canonical document)
+- [src/review_schema.cr](src/review_schema.cr): Llamero::BaseGrammar schema shared by both tracks
+- [src/cloud_structured.cr](src/cloud_structured.cr): cloud track with automatic provider failover
+- [src/local_structured.cr](src/local_structured.cr): local MLX track with StructuredParseError retry loop
+
+Last verified: July 2026 — Crystal 1.20.0, llamero main @ 7a329fe,
+live-run on mlx-community/gemma-3-1b-it-4bit at 181 tok/s.
+
+Maintained by the team at AgentC Consulting - https://agentc.consulting?ref=llm-json
