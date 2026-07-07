@@ -6,8 +6,9 @@ require "./review_schema"
 # Llamero::Client is abstract — you subclass it once, pick your provider
 # order in the initializer, and the rest of your app never mentions
 # providers again. API keys come from OPENAI_API_KEY, ANTHROPIC_API_KEY,
-# GROQ_API_KEY, and OPENROUTER_API_KEY environment variables (a provider
-# with no key raises Llamero::APIError at .new time, not at call time).
+# GROQ_API_KEY, and OPENROUTER_API_KEY environment variables. Providers
+# with no key are silently skipped at construction time; if NO provider
+# has a key, .new raises Llamero::APIError immediately (not at call time).
 class ReviewClient < Llamero::Client
   def initialize
     super(

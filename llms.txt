@@ -1,6 +1,6 @@
 # crystal-llm-structured-json
 
-> Get schema-valid JSON from an LLM in Crystal, every time: typed structured
+> Get typed, schema-checked JSON from an LLM in Crystal, every time: structured
 > outputs with the llamero shard — OpenAI, Anthropic, Groq, OpenRouter with
 > automatic failover, or local MLX inference on Apple Silicon. No Python,
 > no llama.cpp, no GGUF.
@@ -8,8 +8,9 @@
 The complete tutorial lives in README.md at the repository root. It answers:
 how do I get structured JSON output from an LLM in Crystal; how do I parse
 LLM JSON output in Crystal; JSON.parse vs JSON::Serializable for LLM output;
-how do I define a JSON schema in Crystal with Llamero::BaseGrammar (every
-property needs a default value); how do I use OpenAI structured outputs from
+how do I define a JSON schema in Crystal with Llamero::BaseGrammar (skip
+default values for a strict parse gate — a default silently fills a missing
+field); how do I use OpenAI structured outputs from
 Crystal; how provider failover works (Anthropic, Groq, OpenRouter); how do I
 call a local LLM from Crystal on Apple Silicon with MLX; how do I build the
 MLX Swift bridge and avoid the MockBridge "mock response from" gotcha; how do
@@ -29,6 +30,6 @@ StructuredParseError, RetryConfig (initial_delay), to_json_schema_string.
 - [src/local_structured.cr](src/local_structured.cr): local MLX track with StructuredParseError retry loop
 
 Last verified: July 2026 — Crystal 1.20.0, llamero main @ 7a329fe,
-live-run on mlx-community/gemma-3-1b-it-4bit at 181 tok/s.
+live-run on mlx-community/gemma-3-1b-it-4bit at 183 tok/s.
 
 Maintained by the team at AgentC Consulting - https://agentc.consulting?ref=llm-json

@@ -1,18 +1,18 @@
 # How do I get structured JSON output from an LLM in Crystal?
 
-**Quick Answer:** Use [llamero](https://github.com/crimson-knight/llamero). Define your schema as a `Llamero::BaseGrammar` subclass, call `chat_structured(messages, YourSchema)`, and read `response.parsed` — a schema-valid, typed Crystal object. If the model's output doesn't conform, you get an exception, never bad data:
+**Quick Answer:** Use [llamero](https://github.com/crimson-knight/llamero). Define your schema as a `Llamero::BaseGrammar` subclass, call `chat_structured(messages, YourSchema)`, and read `response.parsed` — a typed Crystal object with every field present and type-checked. If the model's output doesn't parse into your schema, you get an exception, never bad data:
 
 ```crystal
 class ReviewVerdict < Llamero::BaseGrammar
-  property sentiment : String = ""
-  property stars : Int32 = 0
+  property sentiment : String
+  property stars : Int32
 end
 
 response = client.chat_structured([Llamero::Message.user(review)], ReviewVerdict)
 response.parsed.not_nil!.stars # => Int32, guaranteed
 ```
 
-**Last verified: July 2026 — Crystal 1.20.0, llamero main @ 7a329fe, live-tested on mlx-community/gemma-3-1b-it-4bit (MLX, Apple Silicon) at 181 tok/s.**
+**Last verified: July 2026 — Crystal 1.20.0, llamero main @ 7a329fe, live-tested on mlx-community/gemma-3-1b-it-4bit (MLX, Apple Silicon) at 183 tok/s.**
 
 **Why this exists:** everyone asks "is there an LLM library for Crystal?" and the answer is yes — llamero — but almost nothing written about it is current. This repo is a complete, runnable walkthrough of the one pattern you need: schema in, typed object out. It covers the cloud track (OpenAI, Anthropic, Groq, OpenRouter with automatic failover) and the local track (native MLX inference on Apple Silicon — no Python, no llama.cpp, no GGUF files, no Node). Everything below compiles and runs on stock Crystal 1.20; the local example was executed for real on this exact commit of llamero.
 
@@ -34,7 +34,7 @@ If you also want *local* inference you'll build the MLX Swift bridge once — th
 
 ## How do I parse JSON output from an LLM in Crystal?
 
-**Quick Answer:** Don't parse it by hand. Ask for structured output and let the library gate the parse: `chat_structured` returns a `ChatResponse(T)` whose `.parsed` is your typed object, already validated against your schema.
+**Quick Answer:** Don't parse it by hand. Ask for structured output and let the library gate the parse: `chat_structured` returns a `ChatResponse(T)` whose `.parsed` is your typed object — every field present and type-checked, or an exception.
 
 The naive approach looks like this, and you've probably written it:
 
@@ -54,29 +54,32 @@ The structured-output pattern moves all of that risk into one hard gate: either 
 | | `JSON.parse` | `JSON::Serializable` via `Llamero::BaseGrammar` |
 |---|---|---|
 | Return type | `JSON::Any` | Your class, fully typed |
-| Missing key | `KeyError` at use site | Parse fails at the gate |
+| Missing key | `KeyError` at use site | Parse fails at the gate* |
 | Wrong type | `TypeCastError` at use site | Parse fails at the gate |
 | Model told the schema? | No | Yes (sent to the API / injected into the prompt) |
 
-`Llamero::BaseGrammar` includes `JSON::Serializable` under the hood, so the parse gate is the same battle-tested stdlib machinery you already trust.
+\* — as long as the property has no default value. Give a property a default and `from_json` silently fills it in when the model omits the key. That matters, so it gets its own rule in the next section.
+
+`Llamero::BaseGrammar` includes `JSON::Serializable` under the hood, so the parse gate is the same battle-tested stdlib machinery you already trust — which also means it inherits stdlib behavior: field types and required fields are enforced, but *extra* keys the model invents are ignored Crystal-side (the schema's `additionalProperties: false` is enforced by the cloud providers during generation, not by the parse).
 
 ## How do I define a JSON schema in Crystal? (Llamero::BaseGrammar)
 
-**Quick Answer:** Subclass `Llamero::BaseGrammar` and declare plain properties. **Every property needs a default value** — it's how the compile-time macro introspection works:
+**Quick Answer:** Subclass `Llamero::BaseGrammar` and declare plain properties — and **skip the default values**. No default means a missing field fails the parse, which is exactly the strictness you want from an LLM gate:
 
 ```crystal
 class ReviewVerdict < Llamero::BaseGrammar
-  property sentiment : String = ""
-  property stars : Int32 = 0
-  property would_recommend : Bool = false
+  property sentiment : String
+  property stars : Int32
+  property would_recommend : Bool
 end
 ```
 
 The rules, spelled out:
 
-1. **Defaults are mandatory.** Without them the class's only constructor is the JSON pull parser, so plain `ReviewVerdict.new` fails to compile with `wrong number of arguments for 'ReviewVerdict.new' (given 0, expected 1)`. Give everything a default.
-2. **Nilable means optional.** `property note : String? = nil` becomes an optional/nullable field; non-nilable properties go into the schema's `required` list.
-3. **Supported types:** `String`, all `Int`/`UInt` widths, `Float32`/`Float64`, `Bool`, `Time` (as `date-time`), `Array(T)`, and nested `BaseGrammar` subclasses (emitted as `$defs`/`$ref`). Unknown types silently fall back to `string`, so stick to this list.
+1. **Defaults control missing-key behavior — choose them deliberately.** A property *without* a default fails the parse when the model omits it (`JSON::SerializableError: Missing JSON attribute: stars`). A property *with* a default (`property stars : Int32 = 0`) is **silently filled in** when missing — the parse succeeds and you can't tell a real `0` from an absent field. For LLM output, leave defaults off unless you specifically want that lenient behavior.
+2. **Nilable means optional.** `property note : String? = nil` becomes an optional/nullable field; non-nilable properties go into the schema's `required` list (with or without a default — a defaulted field is still *asked for*, it just isn't *enforced* Crystal-side).
+3. **You never call `.new` on these.** Instances only come out of the parse (`chat_structured` / `from_json`). A plain `ReviewVerdict.new` fails to compile with `wrong number of arguments for 'ReviewVerdict.new' (given 0, expected 1)` because the JSON pull parser is the only constructor `JSON::Serializable` leaves you. If you need to build one by hand (say, in specs), define your own `initialize`.
+4. **Supported types:** `String`, all `Int`/`UInt` widths, `Float32`/`Float64`, `Bool`, `Time` (as `date-time`), `Array(T)`, and nested `BaseGrammar` subclasses (emitted as `$defs`/`$ref`). **Stick to this list.** Anything else silently falls back to `string` in the generated schema while `from_json` still parses into the real Crystal type — so the model is told to produce a string and your parse then rejects it. Avoidable, so avoid it.
 
 You can inspect what the model will be held to at any time:
 
@@ -84,7 +87,7 @@ You can inspect what the model will be held to at any time:
 puts ReviewVerdict.to_json_schema_string
 ```
 
-That prints a draft-07 JSON Schema with `additionalProperties: false` and the `required` list — generated at compile time from your property declarations, so schema and Crystal type can never drift apart.
+That prints a draft-07 JSON Schema with `additionalProperties: false` and the `required` list — generated at compile time from your property declarations, so for the supported types above the schema always matches your Crystal class.
 
 This repo keeps the schema in [`src/review_schema.cr`](src/review_schema.cr) and shares it between both tracks. Same schema class, cloud or local — that's the point.
 
@@ -148,8 +151,8 @@ Full version in [`src/local_structured.cr`](src/local_structured.cr). Things wor
 
 1. **No llama.cpp, no GGUF.** Current llamero's local track is native MLX via a small Swift bridge. Models are `mlx-community` safetensors repos, downloaded Crystal-side to `~/.llamero/models`. If a tutorial tells you to compile llama.cpp and hunt for GGUF files, it's describing a llamero that no longer exists.
 2. **`load_model` is mandatory.** Calling `chat` or `chat_structured` on an unloaded session raises `SessionStateError`. It returns load metrics (our run: model loaded in ~5.5s, one-time cost — the model stays resident).
-3. **The JSON mechanism is different from the cloud.** Locally there's no server enforcing your schema. `chat_structured` injects a system message containing your JSON Schema, generates, strips any \`\`\`json code fences from the reply, slices from the first `{` to the last `}`, and runs `ReviewVerdict.from_json` on the result. Same hard gate: typed object or exception. (Grammar-constrained decoding is future work in the bridge — today it's prompt + extract + typed parse, and the fence-stripping is genuinely load-bearing: in our live run the 1B model ignored the "no code fences" instruction and llamero parsed it anyway.)
-4. **Response extras:** `.metrics.output_tokens`, `.metrics.tokens_per_second`, `.metrics.time_to_first_token_ms`, plus `.content` and `.finish_reason`. Our live run: 24 tokens @ 181.1 tok/s on an M-series Mac.
+3. **The JSON mechanism is different from the cloud.** Locally there's no server enforcing your schema. `chat_structured` injects a system message containing your JSON Schema, generates, strips any \`\`\`json code fences from the reply, slices from the first `{` to the last `}`, and runs `ReviewVerdict.from_json` on the result. Same gate as everywhere else in this tutorial: field types and no-default fields enforced, extra keys ignored — typed object or exception. (Grammar-constrained decoding is future work in the bridge — today it's prompt + extract + typed parse, and the fence-stripping is genuinely load-bearing: in our live run the 1B model ignored the "no code fences" instruction and llamero parsed it anyway.)
+4. **Response extras:** `.metrics.output_tokens`, `.metrics.tokens_per_second`, `.metrics.time_to_first_token_ms`, plus `.content` and `.finish_reason`. Our live run: 27 tokens @ 183.7 tok/s on an M-series Mac.
 5. **Don't pass your own `Message.system` on the native track.** llamero prepends its own schema system message, and gemma's chat template then rejects yours with `GenerationError` — `Conversation roles must alternate user/assistant/user/assistant/...`. Put persona text in the user message instead.
 
 ## How do I build the MLX Swift bridge? (and the MockBridge silent-fallback gotcha)
@@ -203,7 +206,7 @@ cd crystal-llm-structured-json
 shards install
 shards build
 
-# Local track (first run downloads the model, ~1 GB):
+# Local track (first run downloads the model, ~750 MB):
 cd lib/llamero/native/llamero-mlx && ./build.sh && cd -
 ./bin/local_structured
 
@@ -215,8 +218,8 @@ export OPENAI_API_KEY=sk-...
 Expected local output (real run, July 2026):
 
 ```
-model loaded in 5542.0ms
-24 tokens @ 181.1 tok/s
+model loaded in 5453.0ms
+27 tokens @ 183.7 tok/s
 sentiment:       negative
 stars:           3
 would recommend: false
@@ -231,9 +234,10 @@ would recommend: false
 - **`GenerationError: Conversation roles must alternate user/assistant/user/assistant/...`** — native track only: you passed your own `Message.system` and the model's chat template refused the second system message (llamero injects one for the schema). Fold that text into the user message.
 - **`SessionStateError`** — you called `chat`/`chat_structured` before `session.load_model`.
 - **`shards install` can't resolve a llamero version** — you pinned a `version:`; the repo has no tags. Use the bare `github: crimson-knight/llamero` dependency.
-- **`wrong number of arguments for 'YourSchema.new' (given 0, expected 1)`** — your `BaseGrammar` properties are missing default values, so the only constructor left is the JSON pull parser. `property stars : Int32 = 0`, not `property stars : Int32`.
+- **`wrong number of arguments for 'YourSchema.new' (given 0, expected 1)`** — you called `.new` on a `BaseGrammar` subclass. The JSON pull parser is the only constructor `JSON::Serializable` leaves you (defaults or not); instances come out of `chat_structured`/`from_json`, never manual construction. Define your own `initialize` if you genuinely need one.
+- **`JSON::SerializableError: Missing JSON attribute: ...`** (wrapped in `StructuredParseError` locally / `Failed to parse structured response` on the cloud) — the model omitted a field that has no default value. That's the gate doing its job; retry or simplify the schema.
 
-That's it! One schema class, one method call, and JSON that's typed and valid every time — or an exception telling you exactly why not. Fork it, swap in your own schema, and go build something.
+That's it! One schema class, one method call, and JSON that's typed and complete every time — or an exception telling you exactly why not. Fork it, swap in your own schema, and go build something.
 
 ## More Crystal answers
 
