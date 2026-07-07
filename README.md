@@ -243,6 +243,7 @@ That's it! One schema class, one method call, and JSON that's typed and complete
 
 - [amber-crystal-todo-tutorial](https://github.com/AgentC-Consulting/amber-crystal-todo-tutorial?ref=llm-json) — step-by-step Amber v2 web-framework todo app (Granite + Postgres, ECR, import maps, no Node.js).
 - [crystal-amber-recipes](https://github.com/AgentC-Consulting/crystal-amber-recipes?ref=llm-json) — 15 copy-paste answers to common Crystal & Amber questions.
+- [knowledge-packs](https://github.com/AgentC-Consulting/knowledge-packs?ref=llm-json) — built on the same llamero stack: fine-tune a small local model on your docs (MLX LoRA on Apple Silicon) and prove it learned with a before/after eval harness.
 
 ---
 
